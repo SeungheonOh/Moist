@@ -113,17 +113,22 @@ def eZ (z : Integer) : Option (List UInt8) :=
       | none => none
     | none => none
 
-/-- Encode constructor tag `i` as ecTag (long form). -/
+/-- Encode constructor tag `i` using compact forms (`0..127`) and tag-102 long form otherwise. -/
 def ecTag (i : Integer) : Option (List UInt8) :=
-  match eHead 6 102 with
-  | some h1 =>
-    match eHead 4 2 with
-    | some h2 =>
-      match eZ i with
-      | some zbs => some (h1 ++ h2 ++ zbs)
+  if Int.ofNat 0 <= i && i <= 6 then
+    eHead 6 (121 + i.toNat)
+  else if Int.ofNat 7 <= i && i <= 127 then
+    eHead 6 (1280 + (i - 7).toNat)
+  else
+    match eHead 6 102 with
+    | some h1 =>
+      match eHead 4 2 with
+      | some h2 =>
+        match eZ i with
+        | some zbs => some (h1 ++ h2 ++ zbs)
+        | none => none
       | none => none
     | none => none
-  | none => none
 
 /-- Recursive encoder for `Data`. -/
 partial def eData : Data → Option (List UInt8)
@@ -136,6 +141,7 @@ partial def eData : Data → Option (List UInt8)
         | some a, some k, some v => some (a ++ k ++ v)
         | _, _, _ => none) (some h)
     | none => none
+  | .List [] => some [(0x80 : UInt8)]
   | .List xs =>
     match xs.foldl (fun acc x =>
       match acc, eData x with
@@ -143,6 +149,8 @@ partial def eData : Data → Option (List UInt8)
       | _, _ => none) (some (eIndef 4)) with
     | some b => some (b ++ [(255 : Nat).toUInt8])
     | none => none
+  | .Constr idx [] =>
+    (ecTag idx).map (· ++ [(0x80 : UInt8)])
   | .Constr idx fields =>
     match ecTag idx with
     | some tag =>

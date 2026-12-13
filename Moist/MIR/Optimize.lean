@@ -56,7 +56,7 @@ def simplifyOnce (e : Expr) : FreshM Expr := do
   reserveFreshFor prepared
   let e0 ← anfNormalize (uniqueOptimizationBinders prepared)
   let (e0b, _) := caseMergePass e0
-  let e0c := Advanced.simplify e0b
+  let e0c := Advanced.canonicalizeCommutative (Advanced.simplify e0b)
   reserveFreshFor e0c
   let (e1, _) := cse [] e0c
   let (e2, _) := dce e1
@@ -142,7 +142,7 @@ def optimizeTraceLoop (current : Expr) (fuel iter : Nat) (steps : Array OptStep)
     reserveFreshFor prepared
     let e0 ← anfNormalize (uniqueOptimizationBinders prepared)
     let (e0b, c0b) := caseMergePass e0
-    let e0c := Advanced.simplify e0b
+    let e0c := Advanced.canonicalizeCommutative (Advanced.simplify e0b)
     reserveFreshFor e0c
     let (e1, c1) := cse [] e0c
     let (e1b, c1b) := dce e1

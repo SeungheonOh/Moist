@@ -65,6 +65,53 @@ private theorem literalDataList_spec {expression : Expr} {data : List Moist.Plut
     · contradiction
   · contradiction
 
+omit sv in
+private theorem literalPairData_spec {expression : Expr}
+    {pair : Moist.Plutus.Data × Moist.Plutus.Data}
+    (accepted : literalPairData expression = some pair) :
+    ∃ annotation, expression = .Lit (.Pair (.Data pair.1, .Data pair.2), annotation) := by
+  unfold literalPairData at accepted
+  split at accepted
+  · split at accepted
+    · cases accepted; exact ⟨_, rfl⟩
+    · contradiction
+  · contradiction
+
+omit sv in
+private theorem pairData_mapM_spec (values : List Const)
+    (pairs : List (Moist.Plutus.Data × Moist.Plutus.Data))
+    (accepted : values.mapM (fun value => match value with
+      | .Pair (.Data first, .Data second) => some (first, second)
+      | _ => none) = some pairs) : values = pairs.map Const.pairData := by
+  induction values generalizing pairs with
+  | nil => simpa using accepted.symm
+  | cons value rest inductionHypothesis =>
+    cases value <;> try (simp at accepted; done)
+    rename_i pair
+    rcases pair with ⟨a, b⟩
+    cases a <;> cases b <;> simp [Option.bind_eq_bind, Option.bind_eq_some_iff] at accepted
+    rename_i first second
+    obtain ⟨tail, acceptedTail, rfl⟩ := accepted
+    simp [Const.pairData, inductionHypothesis tail acceptedTail]
+
+omit sv in
+private theorem literalPairDataList_spec {expression : Expr}
+    {pairs : List (Moist.Plutus.Data × Moist.Plutus.Data)}
+    (accepted : literalPairDataList expression = some pairs) :
+    ∃ annotation, expression = .Lit (.ConstList pairDataType (pairs.map Const.pairData), annotation) := by
+  unfold literalPairDataList at accepted
+  split at accepted
+  · rename_i elementType values annotation
+    split at accepted
+    · rename_i guard
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at guard
+      obtain ⟨_, rfl⟩ := guard
+      have equal := pairData_mapM_spec values pairs accepted
+      subst values
+      exact ⟨annotation, rfl⟩
+    · contradiction
+  · contradiction
+
 private theorem constrData_evaluates (tag : Int) (data : List Moist.Plutus.Data)
     (tagRange : ¬(tag < 0 ∨ tag ≥ 2 ^ 64)) :
     evalBuiltin .ConstrData [.VCon (.ConstList (.AtomicType .TypeData) (data.map Const.Data)),
@@ -107,22 +154,58 @@ theorem foldedDataConstructor_refines (expression : Expr) (literal : Const × Bu
     · intro environment; simp [lowerTotalExpr, expandFix, lowerTotal]
     · simp [Moist.Verified.closedAt]
     · intro environment stack; exact ⟨5, rfl⟩
-  · rename_i head tail
+  · cases folded
+    apply literal_join_refines _ _
+      (.Apply (.Builtin .MkNilPairData) (.Constant (.Unit, .AtomicType .TypeUnit)))
+    · intro environment; simp [lowerTotalExpr, expandFix, lowerTotal]
+    · simp [Moist.Verified.closedAt]
+    · intro environment stack; exact ⟨5, rfl⟩
+  · rename_i first second
     simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at folded
-    obtain ⟨headData, acceptedHead, tailData, acceptedTail, result⟩ := folded
-    have headEqual := literalData_spec acceptedHead
-    subst head
-    obtain ⟨annotation, tailEqual⟩ := literalDataList_spec acceptedTail
-    subst tail
+    obtain ⟨firstData, acceptedFirst, secondData, acceptedSecond, result⟩ := folded
+    have firstEqual := literalData_spec acceptedFirst
+    subst first
+    have secondEqual := literalData_spec acceptedSecond
+    subst second
     simp only [pure, Option.some.injEq] at result
     subst literal
     apply literal_join_refines _ _
-      (.Apply (.Apply (.Force (.Builtin .MkCons))
-        (.Constant (.Data headData, .AtomicType .TypeData)))
-        (.Constant (.ConstList (.AtomicType .TypeData) (tailData.map Const.Data), annotation)))
+      (.Apply (.Apply (.Builtin .MkPairData)
+        (.Constant (.Data firstData, .AtomicType .TypeData)))
+        (.Constant (.Data secondData, .AtomicType .TypeData)))
     · intro environment; simp [lowerTotalExpr, expandFix, lowerTotal]
     · simp [Moist.Verified.closedAt]
-    · intro environment stack; exact ⟨11, rfl⟩
+    · intro environment stack; exact ⟨9, rfl⟩
+  · rename_i head tail
+    split at folded
+    · rename_i headDatum tailData acceptedHead acceptedTail
+      cases folded
+      have headEqual := literalData_spec acceptedHead
+      subst head
+      obtain ⟨annotation, tailEqual⟩ := literalDataList_spec acceptedTail
+      subst tail
+      apply literal_join_refines _ _
+        (.Apply (.Apply (.Force (.Builtin .MkCons))
+          (.Constant (.Data headDatum, .AtomicType .TypeData)))
+          (.Constant (.ConstList (.AtomicType .TypeData) (tailData.map Const.Data), annotation)))
+      · intro environment; simp [lowerTotalExpr, expandFix, lowerTotal]
+      · simp [Moist.Verified.closedAt]
+      · intro environment stack; exact ⟨11, rfl⟩
+    · simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at folded
+      obtain ⟨headPair, acceptedHead, tailPairs, acceptedTail, result⟩ := folded
+      obtain ⟨headAnnotation, headEqual⟩ := literalPairData_spec acceptedHead
+      subst head
+      obtain ⟨tailAnnotation, tailEqual⟩ := literalPairDataList_spec acceptedTail
+      subst tail
+      simp only [pure, Option.some.injEq] at result
+      subst literal
+      apply literal_join_refines _ _
+        (.Apply (.Apply (.Force (.Builtin .MkCons))
+          (.Constant (.Pair (.Data headPair.1, .Data headPair.2), headAnnotation)))
+          (.Constant (.ConstList pairDataType (tailPairs.map Const.pairData), tailAnnotation)))
+      · intro environment; simp [lowerTotalExpr, expandFix, lowerTotal]
+      · simp [Moist.Verified.closedAt]
+      · intro environment stack; exact ⟨11, rfl⟩
   · rename_i fields
     simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at folded
     obtain ⟨data, accepted, result⟩ := folded
@@ -150,6 +233,29 @@ theorem foldedDataConstructor_refines (expression : Expr) (literal : Const × Bu
         change ((constListToData (data.map Const.Data)).bind
           (fun values => some (Const.Data (.List values)))).map CekValue.VCon = _
         rw [constListToData_map]; rfl
+      rw [evaluated]
+  · rename_i entries
+    simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at folded
+    obtain ⟨pairs, accepted, result⟩ := folded
+    simp only [pure, Option.some.injEq] at result
+    subst literal
+    obtain ⟨annotation, equal⟩ := literalPairDataList_spec accepted
+    subst entries
+    apply literal_join_refines _ _
+      (.Apply (.Builtin .MapData)
+        (.Constant (.ConstList pairDataType (pairs.map Const.pairData), annotation)))
+    · intro environment; simp [lowerTotalExpr, expandFix, lowerTotal]
+    · simp [Moist.Verified.closedAt]
+    · intro environment stack
+      refine ⟨5, ?_⟩
+      change (match evalBuiltin .MapData
+          [.VCon (.ConstList pairDataType (pairs.map Const.pairData))] with
+        | some value => State.ret stack value
+        | none => .error) = .ret stack (.VCon (.Data (.Map pairs)))
+      have evaluated : evalBuiltin .MapData
+          [.VCon (.ConstList pairDataType (pairs.map Const.pairData))] =
+          some (.VCon (.Data (.Map pairs))) := by
+        simpa [Const.pairDataList] using evalBuiltin_mapData_pairDataList pairs
       rw [evaluated]
   · rename_i tag fields
     split at folded

@@ -55,17 +55,28 @@ end
 
 def prepareForLowering (expression : Expr) (optFresh : Nat := 1000)
     (lowerFresh : Nat := 5000) : Expr :=
-  Advanced.structural (Advanced.preLower (preLowerInlineExpr
-    (optimizeExpr (Advanced.staticArguments expression) optFresh) lowerFresh))
+  Advanced.hoistLoopPartialBuiltins (Advanced.structural (Advanced.preLower (preLowerInlineExpr
+    (Advanced.hoistLoopInvariants (Advanced.staticArgumentsFourth (Advanced.staticArgumentsThird
+      (Advanced.staticArgumentsExt (Advanced.staticArguments
+        (Advanced.unboxFixTuple (optimizeExpr (Advanced.staticArgumentsFourth (Advanced.staticArgumentsThird
+          (Advanced.staticArgumentsExt (Advanced.staticArguments
+            (Advanced.canonicalizeLoopArith (Advanced.unboxFixTuple expression)))))) optFresh)))))))
+    lowerFresh)))
+
+def finishCompilation (term : Moist.Plutus.Term.Term) (lowerFresh : Nat := 5000)
+    (options : Advanced.Options := {}) : Except String Moist.Plutus.Term.Term := do
+  let finished ←
+    if options.packApplications || options.shareLow || options.shareBuiltinStates ||
+        options.poolConstants || options.shareThunkBranches then
+      lowerExpr (Advanced.finish (liftUPLC term) options) (lowerFresh + 1000)
+    else pure term
+  pure (Advanced.peelRecursion options.recursionPeelDepth finished)
 
 def compileOptimized (expression : Expr) (optFresh : Nat := 1000)
     (lowerFresh : Nat := 5000) (options : Advanced.Options := {})
     : Except String Moist.Plutus.Term.Term := do
   validateCompilationInput [] expression
   let term ← lowerExpr (prepareForLowering expression optFresh lowerFresh) (lowerFresh + 1000)
-  if options.packApplications || options.shareLow || options.shareBuiltinStates ||
-      options.poolConstants then
-    lowerExpr (Advanced.finish (liftUPLC term) options) (lowerFresh + 1000)
-  else pure term
+  finishCompilation term lowerFresh options
 
 end Moist.MIR

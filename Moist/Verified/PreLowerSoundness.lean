@@ -647,13 +647,20 @@ theorem preLowerInlineExpr_refines (e : Expr) (n : Nat) :
 
 section Loop
 variable (hsimp : ∀ e, MIRCtxRefines e (Moist.MIR.Advanced.simplify e))
+  (hcaseOfCase : ∀ e, MIRCtxRefines e (Moist.MIR.Advanced.caseOfCase e))
   (hcase : ∀ e, MIRCtxRefines e (Moist.MIR.caseMergePass e).1)
-include hsimp hcase
+  (hnormLets : ∀ e, MIRCtxRefines e (Moist.MIR.Advanced.normalizeLets e))
+include hsimp hcaseOfCase hcase hnormLets
 
 theorem preLower_step_refines_of (e : Expr) :
     MIRCtxRefines e
-      (Moist.MIR.preLowerInlineExpr (Moist.MIR.caseMergePass (Moist.MIR.Advanced.simplify e)).1) :=
-  mirCtxRefines_trans (hsimp e) (mirCtxRefines_trans (hcase _) (preLowerInlineExpr_refines _ _))
+      (Moist.MIR.Advanced.normalizeLets
+        (Moist.MIR.preLowerInlineExpr
+          (Moist.MIR.caseMergePass (Moist.MIR.Advanced.caseOfCase (Moist.MIR.Advanced.simplify e))).1)) :=
+  mirCtxRefines_trans (hsimp e)
+    (mirCtxRefines_trans (hcaseOfCase _)
+      (mirCtxRefines_trans (hcase _)
+        (mirCtxRefines_trans (preLowerInlineExpr_refines _ _) (hnormLets _))))
 
 theorem preLower_go_refines_of :
     ∀ (fuel : Nat) (e : Expr), MIRCtxRefines e (Moist.MIR.Advanced.preLower.go fuel e)
@@ -661,12 +668,12 @@ theorem preLower_go_refines_of :
   | fuel + 1, e => by
     rw [Moist.MIR.Advanced.preLower.go]
     split
-    · exact preLower_step_refines_of hsimp hcase e
-    · exact mirCtxRefines_trans (preLower_step_refines_of hsimp hcase e)
+    · exact preLower_step_refines_of hsimp hcaseOfCase hcase hnormLets e
+    · exact mirCtxRefines_trans (preLower_step_refines_of hsimp hcaseOfCase hcase hnormLets e)
         (preLower_go_refines_of fuel _)
 
 theorem preLower_refines_of (e : Expr) : MIRCtxRefines e (Moist.MIR.Advanced.preLower e) :=
-  preLower_go_refines_of hsimp hcase 4 e
+  preLower_go_refines_of hsimp hcaseOfCase hcase hnormLets 4 e
 
 end Loop
 

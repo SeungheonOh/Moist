@@ -1,4 +1,5 @@
 import Test.MIR.Helpers
+import Test.MIR.Opt.Soundness
 import Moist.MIR.Optimize
 
 namespace Test.MIR.Opt.CSE
@@ -140,5 +141,89 @@ def tests : TestTree := suite "cse" do
     let (r, ch) := cse [] (.Var x)
     checkAlphaEq "cse_atom_var" r (.Var x)
     check "cse_atom_var_unchanged" (!ch)
+  test "cse_dup_pure_case" do
+    let scrutCase := Expr.Case (.Var x)
+      [.Lam y (.Lam z (.App (.App (.Builtin .AddInteger) (.Var y)) (.Var z))),
+       .Lam y (.Constr 0 [.Var y])]
+    let e := Expr.Let [(a, scrutCase, false), (b, scrutCase, false)]
+                (.App (.Var a) (.Var b))
+    let expected := Expr.Let [(a, scrutCase, false)]
+                      (.App (.Var a) (.Var a))
+    checkPassResult "cse_dup_pure_case" (cse [] e) expected true
+  test "cse_no_dup_case_trace_alt" do
+    let traceLit := Expr.Lit (.String "hi", .AtomicType .TypeString)
+    let traceCase := Expr.Case (.Var x)
+      [.Lam y (.App (.App (.Force (.Builtin .Trace)) traceLit) (.Var y))]
+    let e := Expr.Let [(a, traceCase, false), (b, traceCase, false)]
+                (.App (.Var a) (.Var b))
+    checkPassResult "cse_no_dup_case_trace_alt" (cse [] e) e false
+  test "cse_no_dup_case_unknown_app_alt" do
+    let appCase := Expr.Case (.Var x) [.Lam y (.App (.Var g) (.Var y))]
+    let e := Expr.Let [(a, appCase, false), (b, appCase, false)]
+                (.App (.Var a) (.Var b))
+    checkPassResult "cse_no_dup_case_unknown_app_alt" (cse [] e) e false
+  test "cse_no_dup_case_var_alt_trace" do
+    let boom : Expr := .App (.App (.Force (.Builtin .Trace))
+      (.Lit (.String "boom", .AtomicType .TypeString))) (.Var y)
+    let caseExpr := Expr.Case (.Constr 0 [intLit 1]) [.Var g]
+    let e := Expr.Lam g (.Let [(a, caseExpr, false), (b, caseExpr, false)]
+      (.Constr 0 [.Var a, .Var b]))
+    checkPassResult "cse_no_dup_case_var_alt_trace" (cse [] e) e false
+    let app := Expr.App e (.Lam y boom)
+    let origObs ← Soundness.tracedObservation app
+    let optObs ← Soundness.tracedObservation (Expr.App (cse [] e).1 (.Lam y boom))
+    checkEq "cse_no_dup_case_var_alt_trace_obs" optObs origObs
+    checkEq "cse_no_dup_case_var_alt_trace_msgs" optObs.2 ["boom", "boom"]
+  test "cse_no_dup_case_fix_alt_trace" do
+    let boom : Expr := .App (.App (.Force (.Builtin .Trace))
+      (.Lit (.String "boom", .AtomicType .TypeString))) (.Var y)
+    let caseExpr := Expr.Case (.Constr 0 [intLit 1]) [.Fix f (.Lam y boom)]
+    let e := Expr.Let [(a, caseExpr, false), (b, caseExpr, false)] (.Constr 0 [.Var a, .Var b])
+    checkPassResult "cse_no_dup_case_fix_alt_trace" (cse [] e) e false
+    let origObs ← Soundness.tracedObservation e
+    let optObs ← Soundness.tracedObservation (cse [] e).1
+    checkEq "cse_no_dup_case_fix_alt_trace_obs" optObs origObs
+    checkEq "cse_no_dup_case_fix_alt_trace_msgs" optObs.2 ["boom", "boom"]
+  test "cse_no_dup_case_force_trace_alt" do
+    let strBoom := Expr.Lit (.String "boom", .AtomicType .TypeString)
+    let caseExpr := Expr.Case (.Constr 0 [strBoom, intLit 1]) [.Force (.Builtin .Trace)]
+    let e := Expr.Let [(a, caseExpr, false), (b, caseExpr, false)] (.Constr 0 [.Var a, .Var b])
+    checkPassResult "cse_no_dup_case_force_trace_alt" (cse [] e) e false
+    let origObs ← Soundness.tracedObservation e
+    let optObs ← Soundness.tracedObservation (cse [] e).1
+    checkEq "cse_no_dup_case_force_trace_alt_obs" optObs origObs
+    checkEq "cse_no_dup_case_force_trace_alt_msgs" optObs.2 ["boom", "boom"]
+  test "cse_no_dup_case_let_lam_alt_trace" do
+    let boom : Expr := .App (.App (.Force (.Builtin .Trace))
+      (.Lit (.String "boom", .AtomicType .TypeString))) (.Var y)
+    let caseExpr := Expr.Case (.Constr 0 [intLit 1])
+      [.Let [(z, intLit 0, false)] (.Lam y boom)]
+    let e := Expr.Let [(a, caseExpr, false), (b, caseExpr, false)] (.Constr 0 [.Var a, .Var b])
+    checkPassResult "cse_no_dup_case_let_lam_alt_trace" (cse [] e) e false
+    let origObs ← Soundness.tracedObservation e
+    let optObs ← Soundness.tracedObservation (cse [] e).1
+    checkEq "cse_no_dup_case_let_lam_alt_trace_obs" optObs origObs
+    checkEq "cse_no_dup_case_let_lam_alt_trace_msgs" optObs.2 ["boom", "boom"]
+  test "cse_no_dup_case_app_lam_lam_alt_trace" do
+    let boom : Expr := .App (.App (.Force (.Builtin .Trace))
+      (.Lit (.String "boom", .AtomicType .TypeString))) (.Var y)
+    let caseExpr := Expr.Case (.Constr 0 [intLit 1])
+      [.App (.Lam z (.Lam y boom)) (intLit 0)]
+    let e := Expr.Let [(a, caseExpr, false), (b, caseExpr, false)] (.Constr 0 [.Var a, .Var b])
+    checkPassResult "cse_no_dup_case_app_lam_lam_alt_trace" (cse [] e) e false
+    let origObs ← Soundness.tracedObservation e
+    let optObs ← Soundness.tracedObservation (cse [] e).1
+    checkEq "cse_no_dup_case_app_lam_lam_alt_trace_obs" optObs origObs
+    checkEq "cse_no_dup_case_app_lam_lam_alt_trace_msgs" optObs.2 ["boom", "boom"]
+  test "cse_no_dup_case_overapplied_var_alt_trace" do
+    let boom : Expr := .App (.App (.Force (.Builtin .Trace))
+      (.Lit (.String "boom", .AtomicType .TypeString))) (.Var y)
+    let caseExpr := Expr.Case (.Constr 0 [.Lam y boom, intLit 1]) [.Lam z (.Var z)]
+    let e := Expr.Let [(a, caseExpr, false), (b, caseExpr, false)] (.Constr 0 [.Var a, .Var b])
+    checkPassResult "cse_no_dup_case_overapplied_var_alt_trace" (cse [] e) e false
+    let origObs ← Soundness.tracedObservation e
+    let optObs ← Soundness.tracedObservation (cse [] e).1
+    checkEq "cse_no_dup_case_overapplied_var_alt_trace_obs" optObs origObs
+    checkEq "cse_no_dup_case_overapplied_var_alt_trace_msgs" optObs.2 ["boom", "boom"]
 
 end Test.MIR.Opt.CSE

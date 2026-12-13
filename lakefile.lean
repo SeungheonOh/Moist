@@ -94,6 +94,9 @@ lean_exe checked_branch_bench where
 lean_exe cross_bench_export where
   root := `Test.Comparison.CrossExport
 
+lean_exe cape_export where
+  root := `Test.Comparison.CapeExport
+
 lean_exe fuzz_real where
   root := `Test.MIR.FuzzRealMain
 

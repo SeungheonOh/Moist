@@ -1,6 +1,7 @@
 import Moist.Verified.ApplicationPackingSoundness
 import Moist.Verified.SharingSoundness
 import Moist.Verified.PlacementSoundness
+import Moist.Verified.ThunkBranchShareSoundness
 import Moist.MIR.Optimize.Advanced
 
 variable [sv : Moist.CEK.SemVariant]
@@ -14,11 +15,18 @@ theorem finish_refines (expression : Expr) (options : Options) :
     MIRCtxRefines expression (finish expression options) := by
   unfold finish
   dsimp only
-  have packed : MIRCtxRefines expression
-      (if options.packApplications then packApplications 3 expression else expression) := by
+  have thunked : MIRCtxRefines expression
+      (if options.shareThunkBranches then
+        shareThunkBranches options.thunkBranchMinSize expression else expression) := by
     split
-    · exact packApplications_refines 3 expression
+    · exact Moist.Verified.ThunkBranchShare.shareThunkBranches_refines _ expression
     · exact mirCtxRefines_refl expression
+  have packed : ∀ thunked, MIRCtxRefines thunked
+      (if options.packApplications then packApplications 3 thunked else thunked) := by
+    intro thunked
+    split
+    · exact packApplications_refines 3 thunked
+    · exact mirCtxRefines_refl thunked
   have low : ∀ packed, MIRCtxRefines packed
       (if options.shareLow then shareLow options.lowSharing packed else packed) := by
     intro packed
@@ -39,7 +47,10 @@ theorem finish_refines (expression : Expr) (options : Options) :
     split
     · exact Sharing.poolConstants_refines _ shared
     · exact mirCtxRefines_refl shared
-  exact mirCtxRefines_trans (mirCtxRefines_trans (mirCtxRefines_trans packed (low _)) (shared _))
+  exact mirCtxRefines_trans
+    (mirCtxRefines_trans
+      (mirCtxRefines_trans (mirCtxRefines_trans thunked (packed _)) (low _))
+      (shared _))
     (pooled _)
 
 theorem finish_without_sharing_refines (expression : Expr) (options : Options)

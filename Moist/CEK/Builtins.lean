@@ -310,13 +310,18 @@ where
 
 /-- Convert a non-negative integer to big-endian ByteString with minimal encoding.
 Zero produces an empty ByteArray (Plutus convention for unbounded width). -/
-private partial def intToBytesBE (n : Int) : ByteArray :=
+private def intToBytesBE (n : Int) : ByteArray :=
   if n == 0 then ByteArray.empty
   else go n.toNat []
 where
   go (remaining : Nat) (acc : List UInt8) : ByteArray :=
     if remaining == 0 then ByteArray.mk acc.toArray
     else go (remaining / 256) (remaining.toUInt8 :: acc)
+  termination_by remaining
+  decreasing_by
+    rename_i h
+    simp only [beq_iff_eq] at h
+    omega
 
 /-- Convert a big-endian ByteString to a non-negative integer. -/
 private def bytesToIntBE (bs : ByteArray) : Int :=
@@ -363,7 +368,7 @@ private def integerToBS (n : Int) (size : Nat) (endian : Int) : Option ByteArray
 
 /-- Modular exponentiation: `b ^ e mod m` for `e >= 0`, `m > 0`.
 Uses binary exponentiation (square-and-multiply). -/
-private partial def modPow (b e m : Int) : Int :=
+private def modPow (b e m : Int) : Int :=
   if m == 1 then 0
   else go (((b % m) + m) % m) e 1  -- normalize base to [0, m)
 where
@@ -372,13 +377,21 @@ where
     else
       let acc' := if exp % 2 == 1 then (acc * base) % m else acc
       go ((base * base) % m) (exp / 2) acc'
+  termination_by exp.toNat
+  decreasing_by omega
 
 /-- Extended GCD: returns (g, x, y) such that a*x + b*y = g = gcd(a, b). -/
-private partial def extGcd (a b : Int) : Int × Int × Int :=
+private def extGcd (a b : Int) : Int × Int × Int :=
   if a == 0 then (b, 0, 1)
   else
     let (g, x, y) := extGcd (b.tmod a) a
     (g, y - (b.tdiv a) * x, x)
+  termination_by a.natAbs
+  decreasing_by
+    rename_i h
+    simp only [beq_iff_eq] at h
+    rw [Int.natAbs_tmod]
+    exact Nat.mod_lt _ (Int.natAbs_pos.mpr h)
 
 /-- Modular inverse of `a` modulo `m`. Returns `none` if gcd(a, m) > 1. -/
 private def modInverse (a m : Int) : Option Int :=

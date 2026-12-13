@@ -84,6 +84,30 @@ private def builtinHead : Expr → Option Moist.Plutus.Term.BuiltinFun
 def isRepeatable (seen : List (Expr × VarId)) (expression : Expr) : Bool :=
   go (exprSize expression + seen.length + 1) expression
 where
+  peelLams : Expr → Expr
+    | .Lam _ body => peelLams body
+    | body => body
+  isNonPassThroughBuiltin : Moist.Plutus.Term.BuiltinFun → Bool
+    | .Trace | .IfThenElse | .ChooseUnit | .ChooseData | .ChooseList => false
+    | _ => true
+  goAltBody : Nat → Expr → Bool
+    | 0, _ => false
+    | fuel + 1, body =>
+      match body with
+      | .Lit _ | .Error | .Delay _ => true
+      | .Constr _ fields => fields.all (go fuel)
+      | .Let bindings inner =>
+        bindings.all (fun binding => go fuel binding.2.1) && goAltBody fuel inner
+      | .Case scrut alts =>
+        go fuel scrut && alts.all (fun alt => goAltBody fuel (peelLams alt))
+      | .Force (.Delay inner) => goAltBody fuel inner
+      | .App function argument =>
+        go fuel argument &&
+          match builtinRemainder (availableHead fuel seen function) with
+          | some (.one .argV) =>
+            (builtinHead (availableHead fuel seen function)).any isNonPassThroughBuiltin
+          | _ => false
+      | _ => false
   go : Nat → Expr → Bool
     | 0, _ => false
     | fuel + 1, expression =>
@@ -91,6 +115,8 @@ where
       | .Var _ | .Lit _ | .Builtin _ | .Error | .Lam _ _ | .Delay _ => true
       | .Fix _ (.Lam _ _) => true
       | .Constr _ fields => fields.all (go fuel)
+      | .Case scrut alts =>
+        go fuel scrut && alts.all (fun alt => goAltBody fuel (peelLams alt))
       | .Let bindings body => bindings.all (fun binding => go fuel binding.2.1) && go fuel body
       | .Force inner =>
         match availableHead fuel seen inner with

@@ -106,4 +106,40 @@ def tests : TestTree := suite "etaReduce" do
       | .Lam _ (.Lit (.ConstArray _ [.Integer 1], _)) => true
       | _ => false)
 
+  test "eta_fix_head" do
+    let fixHead := Expr.Fix f (.Lam y (.App (.App (.Builtin .AddInteger) (.Var f)) (.Var y)))
+    let e := Expr.Lam x (.App fixHead (.Var x))
+    checkPassResult "eta_fix_head" (etaReduce e) fixHead true
+
+  test "eta_let_bound_lam" do
+    let lamBody := Expr.Lam y (.Var y)
+    let e := Expr.Let [(f, lamBody, false)] (.Lam x (.App (.Var f) (.Var x)))
+    let expected := Expr.Let [(f, lamBody, false)] (.Var f)
+    checkPassResult "eta_let_bound_lam" (etaReduce e) expected true
+
+  test "eta_let_bound_fix" do
+    let fixRhs := Expr.Fix g (.Lam y (.App (.App (.Builtin .AddInteger) (.Var g)) (.Var y)))
+    let e := Expr.Let [(f, fixRhs, false)] (.Lam x (.App (.Var f) (.Var x)))
+    let expected := Expr.Let [(f, fixRhs, false)] (.Var f)
+    checkPassResult "eta_let_bound_fix" (etaReduce e) expected true
+
+  test "eta_let_shadow_lam" do
+    let e := Expr.Let [(f, .Lam y (.Var y), false)]
+      (.Lam f (.Lam x (.App (.Var f) (.Var x))))
+    checkPassResult "eta_let_shadow_lam" (etaReduce e) e false
+
+  test "eta_let_shadow_noncallable" do
+    let e := Expr.Let [(f, .Lam y (.Var y), false), (f, .App (.Var g) (.Var z), false)]
+      (.Lam x (.App (.Var f) (.Var x)))
+    checkPassResult "eta_let_shadow_noncallable" (etaReduce e) e false
+
+  test "eta_fix_preserves_outer_lam" do
+    let e := Expr.Fix f (.Lam x (.App (.Var g) (.Var x)))
+    checkPassResult "eta_fix_preserves_outer_lam" (etaReduce e) e false
+
+  test "eta_fix_preserves_outer_lam_callable" do
+    let e := Expr.Let [(g, .Lam y (.Var y), false)]
+      (.Fix f (.Lam x (.App (.Var g) (.Var x))))
+    checkPassResult "eta_fix_preserves_outer_lam_callable" (etaReduce e) e false
+
 end Test.MIR.Opt.EtaReduce
